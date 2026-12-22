@@ -1,0 +1,1074 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Maze Bot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap">
+<style>
+/* Layout: workshop bench — maze on the left, block drawer + program on the right; run screen swaps the drawer for a live listing. Single committed light look on graph paper. */
+:root {
+  color-scheme: light;
+  --paper: #e9eff7;
+  --grid: #d6e0ee;
+  --panel: #ffffff;
+  --ink: #18223d;
+  --muted: #56627f;
+  --wall: #1e2b4a;
+  --floor: #fbfcfe;
+  --line: #c9d4e5;
+  --bot: #ffb000;
+  --goal: #ef4f6a;
+  --trail: #7cc4ff;
+  --b-move: #2f7be5;
+  --b-turn: #8657e8;
+  --b-loop: #e9822f;
+  --b-until: #d4612a;
+  --b-if: #1f9e83;
+  --ok: #1f9e60;
+  --bad: #d64545;
+  --portal1: #12a5c9;
+  --portal2: #c04fd1;
+  --gate: #f08c00;
+  --display: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+  --body: "Nunito", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 15px;
+}
+.wrap {
+  max-width: 1200px; margin: 0 auto;
+  padding-block: 16px 32px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 16px;
+}
+header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+.brand h1 { font-family: var(--display); font-weight: 700; font-size: 30px; margin: 0; letter-spacing: .5px; }
+.brand .tag { font-family: var(--display); font-size: 13px; font-weight: 600; color: var(--panel); background: var(--ink); border-radius: 999px; padding: 3px 10px; text-transform: uppercase; letter-spacing: 1.2px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+label.inline { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--muted); font-size: 13px; }
+select, input[type=number] {
+  font: inherit; font-weight: 800; color: var(--ink);
+  border: 2px solid var(--line); border-radius: 10px; background: var(--panel);
+  padding: 5px 8px;
+}
+input.seed { width: 92px; }
+button { font: inherit; cursor: pointer; }
+.btn {
+  font-family: var(--display); font-weight: 600; font-size: 16px;
+  border: 2px solid var(--ink); background: var(--panel); color: var(--ink);
+  border-radius: 12px; padding: 7px 14px; box-shadow: 0 3px 0 var(--ink);
+  transition: transform .08s, box-shadow .08s;
+}
+.btn:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.btn.go { background: var(--ok); color: #fff; border-color: #126b40; box-shadow: 0 3px 0 #126b40; font-size: 19px; padding: 9px 22px; }
+.btn.go:active { box-shadow: 0 0 0 #126b40; }
+.btn:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--b-move); outline-offset: 2px; }
+
+.bench { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.card { background: var(--panel); border: 2px solid var(--line); border-radius: 18px; padding: 14px; min-width: 0; }
+.card h2 { font-family: var(--display); font-weight: 600; font-size: 18px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+.card .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 10px; }
+.mazebox { position: relative; width: 100%; aspect-ratio: 1; max-width: 100%; }
+.mazebox canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+
+.rightcol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.palette { display: flex; flex-wrap: wrap; gap: 8px; }
+.palette .blk { cursor: grab; }
+
+/* Blocks */
+.blk {
+  --c: var(--b-move);
+  position: relative; color: #fff; font-weight: 800; font-size: 14.5px;
+  user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.blk .head, .blk.simple {
+  background: var(--c); border-radius: 10px; padding: 8px 12px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  box-shadow: inset 0 -3px 0 rgba(0,0,0,.18);
+}
+.blk.simple { display: inline-flex; }
+.script .blk.simple { display: flex; }
+.blk.move { --c: var(--b-move); }
+.blk.left, .blk.right { --c: var(--b-turn); }
+.blk.repeat { --c: var(--b-loop); }
+.blk.until { --c: var(--b-until); }
+.blk.if { --c: var(--b-if); }
+.blk.c .head { border-radius: 10px 10px 10px 0; }
+.blk .mouth { border-left: 16px solid var(--c); padding: 4px 0 4px 6px; min-height: 30px; display: flex; flex-direction: column; }
+.blk .elsebar { background: var(--c); padding: 5px 12px; border-radius: 0 10px 10px 0; width: max-content; min-width: 70px; }
+.blk .foot { background: var(--c); height: 14px; width: 90px; border-radius: 0 0 10px 10px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
+.blk input, .blk select { font-size: 14px; padding: 2px 6px; border: none; border-radius: 999px; color: var(--ink); }
+.blk input { width: 52px; text-align: center; }
+.blk .x { margin-left: auto; background: rgba(0,0,0,.18); border: none; color: #fff; width: 24px; height: 24px; border-radius: 50%; font-weight: 800; line-height: 1; }
+.blk .x:hover { background: rgba(0,0,0,.35); }
+.blk .arrow { font-size: 16px; line-height: 1; }
+.palette .blk .x { display: none; }
+.palette .blk.c { display: inline-block; }
+.palette .blk.c .mouth { min-height: 14px; }
+.palette .blk.c .foot { width: 60px; height: 10px; }
+
+.script { min-height: 220px; display: flex; flex-direction: column; background: var(--floor); border: 2px dashed var(--line); border-radius: 14px; padding: 10px; }
+.list { display: flex; flex-direction: column; }
+.list.root { flex: 1; }
+.dz { height: 8px; border-radius: 4px; margin: 1px 0; transition: height .1s, background .1s; }
+.dz.tail { flex: 1; min-height: 10px; }
+.mouth > .list { flex: 1; }
+.mouth .dz.tail { min-height: 18px; }
+.dz.on { background: var(--ink); height: 8px; flex: 0 0 8px; }
+.dragging-src { opacity: .3; }
+.ghost { position: fixed; z-index: 50; pointer-events: none; opacity: .9; transform: rotate(-2deg); filter: drop-shadow(0 8px 10px rgba(0,0,0,.25)); }
+.ghost .x { display: none; }
+.palette.trash { outline: 3px dashed var(--bad); outline-offset: 4px; border-radius: 10px; }
+.empty-msg { color: var(--muted); font-weight: 700; text-align: center; padding: 24px 8px; pointer-events: none; }
+.prog-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.count { color: var(--muted); font-weight: 800; font-size: 13px; margin-right: auto; font-variant-numeric: tabular-nums; }
+
+/* Run screen */
+.listing .blk .x { display: none; }
+.listing .blk { touch-action: auto; }
+.listing .dz { display: none; }
+.listing .mouth { min-height: 10px; }
+.listing .blk.hot > .head, .listing .blk.simple.hot { outline: 4px solid var(--bot); outline-offset: 2px; }
+.status {
+  font-family: var(--display); font-weight: 600; font-size: 20px;
+  border-radius: 14px; padding: 12px 16px; border: 2px solid var(--line); background: var(--panel);
+  display: block;
+}
+.status.win { background: #e3f6ec; border-color: var(--ok); color: #0f5a35; }
+.status.bad { background: #fdeaea; border-color: var(--bad); color: #8a2020; }
+.status small { display: block; font-family: var(--body); font-weight: 700; font-size: 14px; opacity: .85; }
+.stats { display: flex; gap: 18px; color: var(--muted); font-weight: 800; font-size: 13px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+.stats b { color: var(--ink); font-size: 16px; }
+input[type=range] { accent-color: var(--ink); width: 110px; }
+
+/* Plan screen fits one screen: maze sized to the viewport, code box scrolls on its own */
+.wrap.with-bar { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.plan-maze { max-width: min(100%, max(260px, calc(100dvh - 340px))); margin-inline: auto; }
+.codebox { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; }
+#script {
+  height: clamp(260px, calc(100dvh - 400px), 1000px);
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+#script::-webkit-scrollbar { display: none; }
+.rail { display: flex; flex-direction: column; gap: 6px; user-select: none; -webkit-user-select: none; }
+.rail button {
+  height: 40px; border: 2px solid var(--ink); border-radius: 10px; background: var(--panel);
+  color: var(--ink); font-weight: 800; font-size: 14px; touch-action: none;
+}
+.rail button:active { background: var(--grid); }
+.track { flex: 1; position: relative; background: var(--paper); border: 2px solid var(--line); border-radius: 10px; touch-action: none; cursor: pointer; }
+.thumb {
+  position: absolute; left: 3px; right: 3px; top: 0; min-height: 36px;
+  background: var(--ink); border-radius: 7px; cursor: grab; touch-action: none;
+  display: grid; place-items: center;
+}
+.thumb::after { content: ""; width: 14px; height: 10px; border-block: 2px solid rgba(255,255,255,.6); box-shadow: inset 0 -2px 0 transparent; background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,.6)) center / 100% 2px no-repeat; }
+.rail.off .thumb { display: none; }
+.rail.off button { opacity: .35; }
+#listing { max-height: clamp(220px, calc(100dvh - 430px), 900px); overflow-y: auto; }
+
+/* Item bar */
+.hotbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; justify-content: center; pointer-events: none;
+  padding-top: 10px;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(10px, env(safe-area-inset-left, 0px));
+  padding-right: max(10px, env(safe-area-inset-right, 0px));
+}
+.bar {
+  pointer-events: auto; display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 10px;
+  background: var(--panel); border: 2px solid var(--ink); border-radius: 20px; padding: 12px 12px 10px;
+  box-shadow: 0 5px 0 var(--ink), 0 16px 32px rgba(24, 34, 61, .18); max-width: 100%;
+}
+.bar.trash { outline: 3px dashed var(--bad); outline-offset: 4px; background: #fff4f4; }
+.bar.trash .slot { opacity: .5; }
+.slot {
+  position: relative; min-width: 92px; height: 60px; padding: 8px 10px;
+  background: var(--paper); border: 2px solid var(--line); border-radius: 14px;
+  display: grid; place-items: center; transition: transform .1s, border-color .1s;
+}
+.slot:hover, .slot.sel { border-color: var(--ink); transform: translateY(-3px); }
+.slot .key {
+  position: absolute; top: -9px; left: -7px; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--ink); color: var(--panel); font-family: var(--display); font-weight: 600; font-size: 12px;
+  display: grid; place-items: center; pointer-events: none; box-shadow: 0 0 0 2px var(--panel);
+}
+.slot .blk { cursor: grab; font-size: 13px; }
+.slot .blk .head, .slot .blk.simple { padding: 6px 10px; }
+.slot .blk .mouth, .slot .blk .elsebar, .slot .blk .foot { display: none; }
+.slot .blk.c .head { border-radius: 10px; }
+.slot.run {
+  cursor: pointer; background: var(--ok); border: 2px solid #126b40; box-shadow: 0 4px 0 #126b40;
+  font-family: var(--display); font-weight: 600; font-size: 21px; color: #fff; min-width: 124px; padding: 6px 18px;
+}
+.slot.run:hover { transform: translateY(-2px); border-color: #126b40; }
+.slot.run:active { transform: translateY(3px); box-shadow: 0 0 0 #126b40; }
+.slot.run:focus-visible { outline: 3px solid var(--b-move); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .slot { transition: none; } }
+
+@media (max-width: 820px) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+  .brand h1 { font-size: 26px; }
+}
+@media (max-width: 640px) {
+  .bar { gap: 8px; padding: 10px 8px 8px; }
+  .slot { min-width: 0; height: 50px; padding: 5px 6px; }
+  .slot .blk { font-size: 11.5px; }
+  .slot .blk .head, .slot .blk.simple { padding: 5px 7px; gap: 4px; }
+  .slot.run { min-width: 90px; font-size: 17px; }
+  .wrap.with-bar { padding-bottom: calc(170px + env(safe-area-inset-bottom, 0px)); }
+  #script { height: clamp(260px, 55dvh, 700px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .dz { transition: none; }
+}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1>Maze Bot</h1><span class="tag" id="screenTag">1 · Plan</span></div>
+    <div class="controls" id="mazeControls">
+      <label class="inline" for="level">Level
+        <select id="level">
+          <option value="easy">Easy</option>
+          <option value="medium">Medium · teleporters</option>
+          <option value="hard">Hard · moving walls</option>
+        </select>
+      </label>
+      <label class="inline" for="size">Size
+        <select id="size">
+          <option value="5">Small 5×5</option>
+          <option value="7" selected>Medium 7×7</option>
+          <option value="9">Large 9×9</option>
+          <option value="12">Huge 12×12</option>
+        </select>
+      </label>
+      <label class="inline" for="seed">Maze #
+        <input class="seed" id="seed" type="number" min="1" max="99999">
+      </label>
+      <button class="btn" id="newMaze">New maze</button>
+    </div>
+  </header>
+
+  <!-- SCREEN 1: plan -->
+  <section id="planScreen" class="bench">
+    <div class="card">
+      <h2>The maze</h2>
+      <p class="hint" id="mazeHint">Get the robot to the flag. Study the path, then build the code on the right.</p>
+      <div class="mazebox plan-maze"><canvas id="planCanvas"></canvas></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="rightcol">
+      <div class="card">
+        <h2>My program</h2>
+        <p class="hint">Grab blocks from the bar at the bottom: drag one in or tap it. Drag a block down to the bar to throw it away. Use the scroll bar on the right to move up and down.</p>
+        <div class="codebox">
+          <div class="script" id="script"></div>
+          <div class="rail" id="rail">
+            <button id="railUp" aria-label="Scroll program up">▲</button>
+            <div class="track" id="track"><div class="thumb" id="thumb"></div></div>
+            <button id="railDown" aria-label="Scroll program down">▼</button>
+          </div>
+        </div>
+        <div class="prog-foot">
+          <span class="count" id="blockCount"></span>
+          <button class="btn" id="clearBtn">Clear</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCREEN 2: run -->
+  <section id="runScreen" class="bench" hidden>
+    <div class="card">
+      <div class="mazebox"><canvas id="runCanvas"></canvas></div>
+    </div>
+    <div class="rightcol">
+      <div class="status" id="status">Ready to go!</div>
+      <div class="card">
+        <div class="controls" style="margin-bottom:12px">
+          <button class="btn" id="backBtn">← Edit code</button>
+          <button class="btn" id="playBtn">Pause</button>
+          <button class="btn" id="restartBtn">↺ Restart</button>
+          <label class="inline" for="speed">Speed <input type="range" id="speed" min="1" max="5" value="3"></label>
+        </div>
+        <div class="stats">
+          <span>Steps <b id="stSteps">0</b></span>
+          <span>Turns <b id="stTurns">0</b></span>
+          <span>Blocks used <b id="stBlocks">0</b></span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Running program</h2>
+        <p class="hint">The yellow outline shows which block the robot is doing right now.</p>
+        <div class="script listing" id="listing"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<nav class="hotbar" id="hotbar" aria-label="Block bar">
+  <div class="bar" id="bar">
+    <div class="slots" id="palette" style="display:contents"></div>
+    <button class="slot run" id="runBtn">▶ RUN</button>
+  </div>
+</nav>
+
+<script>
+(() => {
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // N E S W
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // ---------- Maze ----------
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  function makeMaze(n, r) {
+    const cells = Array.from({ length: n }, () => Array.from({ length: n }, () => [true, true, true, true]));
+    const seen = Array.from({ length: n }, () => Array(n).fill(false));
+    const stack = [[0, 0]]; seen[0][0] = true;
+    while (stack.length) {
+      const [x, y] = stack[stack.length - 1];
+      const opts = [];
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DX[d], ny = y + DY[d];
+        if (nx >= 0 && ny >= 0 && nx < n && ny < n && !seen[ny][nx]) opts.push(d);
+      }
+      if (!opts.length) { stack.pop(); continue; }
+      const d = opts[Math.floor(r() * opts.length)];
+      const nx = x + DX[d], ny = y + DY[d];
+      cells[y][x][d] = false; cells[ny][nx][(d + 2) % 4] = false;
+      seen[ny][nx] = true; stack.push([nx, ny]);
+    }
+    return { n, cells, goal: { x: n - 1, y: n - 1 } };
+  }
+
+  // ---------- Levels: teleporters (medium) and trigger + moving wall (hard) ----------
+  const key = (x, y) => x + ',' + y;
+  function sameEdge(e, x, y, d) {
+    if (!e) return false;
+    if (e.x === x && e.y === y && e.d === d) return true;
+    return e.x + DX[e.d] === x && e.y + DY[e.d] === y && (e.d + 2) % 4 === d;
+  }
+  function setEdge(cells, e, v) { cells[e.y][e.x][e.d] = v; cells[e.y + DY[e.d]][e.x + DX[e.d]][(e.d + 2) % 4] = v; }
+  // t = has the trigger been stepped on? Then the gate opens and the wall appears at "hole".
+  function wallAt(lv, x, y, d, t) {
+    if (t) { if (sameEdge(lv.gate, x, y, d)) return false; if (sameEdge(lv.hole, x, y, d)) return true; }
+    return lv.cells[y][x][d];
+  }
+  function portalAt(lv, x, y) {
+    for (const p of lv.portals) { if (p.a.x === x && p.a.y === y) return p.b; if (p.b.x === x && p.b.y === y) return p.a; }
+    return null;
+  }
+  const isTrigger = (lv, x, y) => !!lv.trigger && lv.trigger.x === x && lv.trigger.y === y;
+  function solvable(lv) {
+    const q = [[0, 0, 0]], seen = new Set(['0,0,0']);
+    while (q.length) {
+      const [x, y, t] = q.shift();
+      if (x === lv.goal.x && y === lv.goal.y) return true;
+      for (let d = 0; d < 4; d++) {
+        if (wallAt(lv, x, y, d, t)) continue;
+        let nx = x + DX[d], ny = y + DY[d], nt = t;
+        if (isTrigger(lv, nx, ny)) nt = 1;
+        const p = portalAt(lv, nx, ny); if (p) { nx = p.x; ny = p.y; }
+        const k = nx + ',' + ny + ',' + nt;
+        if (!seen.has(k)) { seen.add(k); q.push([nx, ny, nt]); }
+      }
+    }
+    return false;
+  }
+  function flood(cells, sx, sy) {
+    const seen = new Set([key(sx, sy)]), q = [[sx, sy]];
+    while (q.length) {
+      const [x, y] = q.shift();
+      for (let d = 0; d < 4; d++) { if (cells[y][x][d]) continue; const nx = x + DX[d], ny = y + DY[d], k = key(nx, ny); if (!seen.has(k)) { seen.add(k); q.push([nx, ny]); } }
+    }
+    return seen;
+  }
+  function solutionPath(cells, goal) {
+    const prev = new Map([[key(0, 0), null]]), q = [[0, 0]];
+    while (q.length) {
+      const [x, y] = q.shift(); if (x === goal.x && y === goal.y) break;
+      for (let d = 0; d < 4; d++) { if (cells[y][x][d]) continue; const nx = x + DX[d], ny = y + DY[d], k = key(nx, ny); if (!prev.has(k)) { prev.set(k, { x, y, d }); q.push([nx, ny]); } }
+    }
+    const path = []; let cur = { x: goal.x, y: goal.y };
+    while (cur) { const p = prev.get(key(cur.x, cur.y)); path.unshift({ x: cur.x, y: cur.y, d: p ? p.d : null }); cur = p ? { x: p.x, y: p.y } : null; }
+    return path; // path[i].d = direction from path[i-1] into path[i]
+  }
+  const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
+  function makeLevel(n, seed, diff) {
+    const r = rng(seed);
+    const base = makeMaze(n, r);
+    const lv = { ...base, portals: [], trigger: null, gate: null, hole: null, diff };
+    if (diff === 'easy') return lv;
+    const all = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) all.push({ x, y });
+    const isEnd = c => (c.x === 0 && c.y === 0) || (c.x === lv.goal.x && c.y === lv.goal.y);
+    const path = solutionPath(lv.cells, lv.goal);
+    for (let tries = 0; tries < 400; tries++) {
+      // Block the route in the middle so the two halves only connect through the challenge
+      const spread = tries < 150 ? .4 : .7, minPart = tries < 150 ? .25 : tries < 300 ? .15 : .06;
+      const i = Math.max(1, Math.min(path.length - 1, Math.floor(path.length * ((1 - spread) / 2 + spread * r()))));
+      const cut = { x: path[i - 1].x, y: path[i - 1].y, d: path[i].d };
+      setEdge(lv.cells, cut, true);
+      const A = flood(lv.cells, 0, 0);
+      const inA = c => A.has(key(c.x, c.y));
+      if (Math.min(A.size, n * n - A.size) < n * n * minPart) { setEdge(lv.cells, cut, false); continue; }
+      lv.portals = []; lv.trigger = null; lv.gate = null; lv.hole = null;
+      const used = new Set();
+      const free = f => all.filter(c => !isEnd(c) && !used.has(key(c.x, c.y)) && f(c));
+      const take = list => { const c = pick(r, list); used.add(key(c.x, c.y)); return c; };
+      // Teleporters only go in dead ends (walls on three sides), so there is one way in and one way out
+      const dead = c => lv.cells[c.y][c.x].filter(Boolean).length === 3;
+      const touches = (e, c) => !!e && ((e.x === c.x && e.y === c.y) || (e.x + DX[e.d] === c.x && e.y + DY[e.d] === c.y));
+      const pair = (fa, fb) => {
+        const la = free(fa); if (!la.length) return null; const a = take(la);
+        const lb = free(fb); if (!lb.length) return null;
+        return { a, b: take(lb) };
+      };
+      let ok = true;
+      if (diff === 'medium') {
+        const p1 = pair(c => inA(c) && dead(c), c => !inA(c) && dead(c));
+        if (!p1) ok = false; else lv.portals.push(p1);
+        if (ok && n >= 7) { const p2 = pair(dead, dead); if (p2) lv.portals.push(p2); }
+      } else {
+        lv.gate = cut;
+        const onPath = c => path.some(p => p.x === c.x && p.y === c.y);
+        const deadEnds = free(c => inA(c) && !onPath(c) && dead(c));
+        lv.trigger = take(deadEnds.length ? deadEnds : free(inA));
+        if (n >= 7) {
+          const side = r() < .5 ? inA : c => !inA(c);
+          const f = c => side(c) && dead(c) && !touches(cut, c);
+          const p = pair(f, f);
+          if (p) lv.portals.push(p);
+        }
+        const nearPortal = e => lv.portals.some(p => touches(e, p.a) || touches(e, p.b));
+        const open = [];
+        for (const c of all) for (const d of [1, 2]) {
+          const nx = c.x + DX[d], ny = c.y + DY[d];
+          const e = { x: c.x, y: c.y, d };
+          if (nx < n && ny < n && !lv.cells[c.y][c.x][d] && !nearPortal(e)) open.push(e);
+        }
+        lv.hole = open.length ? pick(r, open) : null;
+        if (!lv.hole) ok = false;
+      }
+      if (ok && solvable(lv)) return lv;
+      setEdge(lv.cells, cut, false);
+    }
+    return { ...base, portals: [], trigger: null, gate: null, hole: null, diff: 'easy' };
+  }
+
+  // ---------- Program model ----------
+  let uid = 1;
+  const mk = (type, extra = {}) => {
+    const b = { id: 'b' + (uid++), type, ...extra };
+    if (type === 'repeat') { b.n = b.n ?? 3; b.body = b.body ?? []; }
+    if (type === 'until') { b.body = b.body ?? []; }
+    if (type === 'if') { b.cond = b.cond ?? 'ahead'; b.body = b.body ?? []; b.else = b.else ?? []; }
+    return b;
+  };
+  const PALETTE = ['move', 'left', 'right', 'repeat', 'until', 'if'];
+
+  const hot = window.claude?.hot;
+  const saved = hot?.data ?? {};
+  let program = saved.program || [mk('move'), mk('move'), mk('right'), mk('move')];
+  if (saved.uid) uid = saved.uid;
+  let size = saved.size || 7;
+  let seed = saved.seed || Math.floor(Math.random() * 99999) + 1;
+  let diff = saved.diff || 'easy';
+  let maze = makeLevel(size, seed, diff);
+  hot?.snapshot?.(() => ({ program, size, seed, uid, diff }));
+
+  function findList(path) {
+    if (path === 'root') return program;
+    const [id, key] = path.split('.');
+    const node = findNode(program, id);
+    return node ? node[key] : null;
+  }
+  function findNode(list, id) {
+    for (const b of list) {
+      if (b.id === id) return b;
+      for (const k of ['body', 'else']) if (b[k]) { const f = findNode(b[k], id); if (f) return f; }
+    }
+    return null;
+  }
+  function findParent(list, id, path = 'root') {
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (b.id === id) return { list, index: i, path };
+      for (const k of ['body', 'else']) if (b[k]) { const f = findParent(b[k], id, b.id + '.' + k); if (f) return f; }
+    }
+    return null;
+  }
+  const countBlocks = list => list.reduce((s, b) => s + 1 + (b.body ? countBlocks(b.body) : 0) + (b.else ? countBlocks(b.else) : 0), 0);
+
+  // ---------- Rendering blocks ----------
+  const COND_TXT = { ahead: 'path ahead', left: 'path to the left', right: 'path to the right' };
+  function blockHTML(b, mode) {
+    // mode: 'palette' | 'edit' | 'view'
+    const x = mode === 'edit' ? `<button class="x" data-del="${b.id}" aria-label="Remove block">×</button>` : '';
+    const idAttr = b.id ? `data-id="${b.id}"` : '';
+    const ptype = mode === 'palette' ? `data-ptype="${b.type}"` : '';
+    switch (b.type) {
+      case 'move': return `<div class="blk simple move" ${idAttr} ${ptype}><span class="arrow">⬆</span>move forward${x}</div>`;
+      case 'left': return `<div class="blk simple left" ${idAttr} ${ptype}><span class="arrow">↺</span>turn left${x}</div>`;
+      case 'right': return `<div class="blk simple right" ${idAttr} ${ptype}><span class="arrow">↻</span>turn right${x}</div>`;
+      case 'repeat': {
+        const n = mode === 'edit' ? `<input type="number" id="n-${b.id}" data-n="${b.id}" min="1" max="50" value="${b.n}" aria-label="Times">` : `<b>${b.n ?? 3}</b>`;
+        return `<div class="blk c repeat" ${idAttr} ${ptype}><div class="head">repeat ${n} times${x}</div>
+          <div class="mouth">${mode === 'palette' ? '' : listHTML(b.body, b.id + '.body', mode)}</div><div class="foot"></div></div>`;
+      }
+      case 'until':
+        return `<div class="blk c until" ${idAttr} ${ptype}><div class="head">repeat until at flag 🏁${x}</div>
+          <div class="mouth">${mode === 'palette' ? '' : listHTML(b.body, b.id + '.body', mode)}</div><div class="foot"></div></div>`;
+      case 'if': {
+        const sel = mode === 'edit'
+          ? `<select id="c-${b.id}" data-cond="${b.id}" aria-label="Condition">${Object.entries(COND_TXT).map(([k, v]) => `<option value="${k}" ${b.cond === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`
+          : `<b>${COND_TXT[b.cond || 'ahead']}</b>`;
+        return `<div class="blk c if" ${idAttr} ${ptype}><div class="head">if ${sel} is open${x}</div>
+          <div class="mouth">${mode === 'palette' ? '' : listHTML(b.body, b.id + '.body', mode)}</div>
+          <div class="elsebar">else</div>
+          <div class="mouth">${mode === 'palette' ? '' : listHTML(b.else, b.id + '.else', mode)}</div><div class="foot"></div></div>`;
+      }
+    }
+  }
+  function listHTML(list, path, mode) {
+    let h = `<div class="list${path === 'root' ? ' root' : ''}" data-path="${path}">`;
+    list.forEach((b, i) => { h += `<div class="dz" data-path="${path}" data-i="${i}"></div>` + blockHTML(b, mode); });
+    h += `<div class="dz tail" data-path="${path}" data-i="${list.length}"></div></div>`;
+    return h;
+  }
+
+  const $ = id => document.getElementById(id);
+  const paletteEl = $('palette'), scriptEl = $('script');
+  const barEl = $('bar');
+  paletteEl.innerHTML = PALETTE.map((t, i) => `<div class="slot" data-slot="${i}">${blockHTML({ type: t, n: 3, cond: 'ahead' }, 'palette')}</div>`).join('');
+
+  function renderScript() {
+    scriptEl.innerHTML = listHTML(program, 'root', 'edit') +
+      (program.length ? '' : '<div class="empty-msg">Drag blocks here to build your program</div>');
+    const c = countBlocks(program);
+    $('blockCount').textContent = `${c} block${c === 1 ? '' : 's'}`;
+    updateRail();
+  }
+  function addToEnd(type) {
+    program.push(mk(type)); renderScript();
+    scriptEl.scrollTop = scrollEl().scrollHeight;
+    updateRail();
+  }
+  const scrollEl = () => scriptEl;
+
+  // ---------- Scroll rail for the code box ----------
+  const railEl = $('rail'), trackEl = $('track'), thumbEl = $('thumb');
+  function updateRail() {
+    const sh = scriptEl.scrollHeight, ch = scriptEl.clientHeight, max = sh - ch;
+    railEl.classList.toggle('off', max <= 1);
+    if (max <= 1) return;
+    const th = trackEl.clientHeight, h = Math.max(36, th * ch / sh);
+    thumbEl.style.height = h + 'px';
+    thumbEl.style.top = ((th - h) * scriptEl.scrollTop / max) + 'px';
+  }
+  scriptEl.addEventListener('scroll', updateRail);
+  new ResizeObserver(updateRail).observe(scriptEl);
+  window.addEventListener('resize', updateRail);
+  thumbEl.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    thumbEl.setPointerCapture(e.pointerId);
+    const y0 = e.clientY, s0 = scriptEl.scrollTop;
+    const move = ev => {
+      const max = scriptEl.scrollHeight - scriptEl.clientHeight;
+      const room = trackEl.clientHeight - thumbEl.offsetHeight;
+      if (room > 0) scriptEl.scrollTop = s0 + (ev.clientY - y0) * max / room;
+    };
+    const up = () => { thumbEl.removeEventListener('pointermove', move); thumbEl.removeEventListener('pointerup', up); thumbEl.removeEventListener('pointercancel', up); };
+    thumbEl.addEventListener('pointermove', move); thumbEl.addEventListener('pointerup', up); thumbEl.addEventListener('pointercancel', up);
+  });
+  trackEl.addEventListener('pointerdown', e => {
+    if (e.target === thumbEl) return;
+    e.preventDefault();
+    const r = thumbEl.getBoundingClientRect();
+    scriptEl.scrollBy({ top: (e.clientY < r.top ? -1 : 1) * scriptEl.clientHeight * .8, behavior: 'smooth' });
+  });
+  function holdScroll(btn, dir) {
+    let timer = 0;
+    const stop = () => clearInterval(timer);
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); scriptEl.scrollBy({ top: dir * 70 });
+      clearInterval(timer); timer = setInterval(() => scriptEl.scrollBy({ top: dir * 35 }), 60);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => btn.addEventListener(t, stop));
+  }
+  holdScroll($('railUp'), -1); holdScroll($('railDown'), 1);
+
+  // number keys 1-6 add blocks, like picking a hotbar slot
+  document.addEventListener('keydown', e => {
+    if ($('planScreen').hidden || e.target.closest?.('input,select,textarea')) return;
+    const k = parseInt(e.key);
+    if (k >= 1 && k <= PALETTE.length) {
+      addToEnd(PALETTE[k - 1]);
+      const s = paletteEl.querySelector(`[data-slot="${k - 1}"]`);
+      s.classList.add('sel'); setTimeout(() => s.classList.remove('sel'), 250);
+    }
+  });
+
+  scriptEl.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.n) { const b = findNode(program, t.dataset.n); b.n = Math.max(1, Math.min(50, parseInt(t.value) || 1)); }
+    if (t.dataset.cond) { findNode(program, t.dataset.cond).cond = t.value; }
+  });
+  scriptEl.addEventListener('change', e => { if (e.target.dataset.n) e.target.value = findNode(program, e.target.dataset.n).n; });
+  scriptEl.addEventListener('click', e => {
+    const d = e.target.closest('[data-del]');
+    if (!d) return;
+    const p = findParent(program, d.dataset.del);
+    if (p) { p.list.splice(p.index, 1); renderScript(); }
+  });
+
+  // ---------- Drag and drop (pointer based, works with touch) ----------
+  let drag = null;
+  document.addEventListener('pointerdown', e => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target.closest('input,select,button')) return;
+    const blk = e.target.closest('.blk');
+    if (!blk || blk.closest('.listing')) return;
+    const fromPalette = !!blk.closest('#palette');
+    drag = { el: blk, fromPalette, id: blk.dataset.id, ptype: blk.dataset.ptype, sx: e.clientX, sy: e.clientY, started: false, pid: e.pointerId };
+    e.preventDefault();
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pid) return;
+    if (!drag.started) {
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return;
+      drag.started = true;
+      const r = drag.el.getBoundingClientRect();
+      drag.ox = drag.sx - r.left; drag.oy = drag.sy - r.top;
+      const g = document.createElement('div');
+      g.className = 'ghost'; g.style.width = Math.min(r.width, 320) + 'px';
+      g.innerHTML = drag.el.outerHTML;
+      document.body.appendChild(g); drag.ghost = g;
+      if (!drag.fromPalette) drag.el.classList.add('dragging-src');
+    }
+    drag.ghost.style.left = (e.clientX - drag.ox) + 'px';
+    drag.ghost.style.top = (e.clientY - drag.oy) + 'px';
+    drag.px = e.clientX; drag.py = e.clientY;
+    updateTarget(e.clientX, e.clientY);
+    if (!drag.auto) autoScroll();
+  });
+  // While dragging near the top or bottom edge of the code box, scroll it
+  function autoScroll() {
+    if (!drag || !drag.started) { if (drag) drag.auto = 0; return; }
+    const r = scriptEl.getBoundingClientRect(), edge = 50;
+    if (drag.px > r.left - 40 && drag.px < r.right + 60) {
+      let v = 0;
+      if (drag.py < r.top + edge && drag.py > r.top - 60) v = -Math.ceil((r.top + edge - drag.py) / 6);
+      else if (drag.py > r.bottom - edge && drag.py < r.bottom + 30) v = Math.ceil((drag.py - (r.bottom - edge)) / 6);
+      if (v) { scriptEl.scrollTop += v; updateTarget(drag.px, drag.py); }
+    }
+    drag.auto = requestAnimationFrame(autoScroll);
+  }
+  function updateTarget(px, py) {
+    document.querySelectorAll('.dz.on').forEach(z => z.classList.remove('on'));
+    barEl.classList.remove('trash');
+    drag.target = null; drag.trash = false;
+    const pr = barEl.getBoundingClientRect();
+    if (!drag.fromPalette && px >= pr.left - 10 && px <= pr.right + 10 && py >= pr.top - 10 && py <= pr.bottom + 10) {
+      barEl.classList.add('trash'); drag.trash = true; return;
+    }
+    const sr = scriptEl.getBoundingClientRect();
+    if (px < sr.left - 40 || px > sr.right + 40 || py < sr.top - 40 || py > sr.bottom + 40) return;
+    let best = null, bd = Infinity;
+    scriptEl.querySelectorAll('.dz').forEach(z => {
+      if (!drag.fromPalette && drag.el.contains(z)) return;
+      const r = z.getBoundingClientRect();
+      const dx = Math.max(r.left - px, 0, px - r.right);
+      const dy = py < r.top ? r.top - py : py > r.bottom ? py - r.bottom : 0;
+      const dist = dx * 1.5 + dy;
+      if (dist < bd) { bd = dist; best = z; }
+    });
+    if (best) { best.classList.add('on'); drag.target = { path: best.dataset.path, i: +best.dataset.i }; }
+  }
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    const d = drag; drag = null;
+    if (d.auto) cancelAnimationFrame(d.auto);
+    document.querySelectorAll('.dz.on').forEach(z => z.classList.remove('on'));
+    barEl.classList.remove('trash');
+    d.ghost?.remove(); d.el.classList.remove('dragging-src');
+    if (!d.started) {
+      if (d.fromPalette && e.type === 'pointerup') addToEnd(d.ptype);
+      return;
+    }
+    if (d.trash && !d.fromPalette) {
+      const p = findParent(program, d.id); if (p) p.list.splice(p.index, 1);
+      renderScript(); return;
+    }
+    if (!d.target) return;
+    let node, i = d.target.i;
+    const dest = findList(d.target.path);
+    if (d.fromPalette) node = mk(d.ptype);
+    else {
+      const p = findParent(program, d.id);
+      node = p.list[p.index];
+      if (p.list === dest && p.index < i) i--;
+      p.list.splice(p.index, 1);
+    }
+    dest.splice(i, 0, node);
+    renderScript();
+  }
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+
+  // ---------- Drawing ----------
+  function fit(canvas) {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(r.width * dpr));
+    if (canvas.width !== w) { canvas.width = w; canvas.height = w; }
+    return w;
+  }
+  function draw(canvas, view) {
+    const W = fit(canvas), ctx = canvas.getContext('2d');
+    const n = maze.n, pad = W * 0.03, cs = (W - pad * 2) / n;
+    ctx.clearRect(0, 0, W, W);
+    ctx.fillStyle = css('--floor');
+    roundRect(ctx, pad * 0.4, pad * 0.4, W - pad * 0.8, W - pad * 0.8, cs * 0.25); ctx.fill();
+    // goal tile
+    const gx = pad + maze.goal.x * cs, gy = pad + maze.goal.y * cs;
+    drawFlag(ctx, gx, gy, cs);
+    // start tile marker
+    ctx.fillStyle = 'rgba(255,176,0,.16)';
+    ctx.fillRect(pad, pad, cs, cs);
+    const spin = performance.now() / 600;
+    maze.portals.forEach((p, i) => { const col = css(i ? '--portal2' : '--portal1'); for (const c of [p.a, p.b]) drawPortal(ctx, pad + c.x * cs, pad + c.y * cs, cs, col, spin); });
+    if (maze.trigger) drawTrigger(ctx, pad + maze.trigger.x * cs, pad + maze.trigger.y * cs, cs, view.trig);
+    // trail
+    if (view.trail && view.trail.length) {
+      ctx.strokeStyle = css('--trail'); ctx.lineWidth = Math.max(3, cs * 0.14); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.globalAlpha = .75; ctx.beginPath();
+      let pen = false;
+      for (const p of view.trail) {
+        if (p.brk) { pen = false; continue; }
+        const X = pad + (p.x + .5) * cs, Y = pad + (p.y + .5) * cs;
+        pen ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); pen = true;
+      }
+      if (pen) ctx.lineTo(pad + (view.fx + .5) * cs, pad + (view.fy + .5) * cs);
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // walls
+    ctx.strokeStyle = css('--wall'); ctx.lineWidth = Math.max(3, cs * 0.09); ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const c = maze.cells[y][x], X = pad + x * cs, Y = pad + y * cs;
+      if (c[0] && !sameEdge(maze.gate, x, y, 0)) { ctx.moveTo(X, Y); ctx.lineTo(X + cs, Y); }
+      if (c[3] && !sameEdge(maze.gate, x, y, 3)) { ctx.moveTo(X, Y); ctx.lineTo(X, Y + cs); }
+      if (x === n - 1 && c[1]) { ctx.moveTo(X + cs, Y); ctx.lineTo(X + cs, Y + cs); }
+      if (y === n - 1 && c[2]) { ctx.moveTo(X, Y + cs); ctx.lineTo(X + cs, Y + cs); }
+    }
+    ctx.stroke();
+    if (maze.gate) {
+      const k = view.wallK || 0;
+      hazardWall(ctx, maze.gate, pad, cs, 1 - k);
+      ghostWall(ctx, maze.hole, pad, cs, (1 - k) * .85);
+      hazardWall(ctx, maze.hole, pad, cs, k);
+    }
+    drawBot(ctx, pad + (view.fx + .5) * cs, pad + (view.fy + .5) * cs, cs, view.fa, view.mood, view.sc ?? 1);
+  }
+  function edgeLine(ctx, e, pad, cs) {
+    const X = pad + e.x * cs, Y = pad + e.y * cs;
+    const p = [[X, Y, X + cs, Y], [X + cs, Y, X + cs, Y + cs], [X, Y + cs, X + cs, Y + cs], [X, Y, X, Y + cs]][e.d];
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]);
+  }
+  function hazardWall(ctx, e, pad, cs, alpha) {
+    if (alpha <= .01) return;
+    const w = Math.max(5, cs * .13);
+    ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round';
+    edgeLine(ctx, e, pad, cs); ctx.strokeStyle = css('--gate'); ctx.lineWidth = w; ctx.stroke();
+    ctx.setLineDash([w * .7, w * .7]); ctx.lineCap = 'butt'; ctx.strokeStyle = css('--wall'); ctx.lineWidth = w * .5; ctx.stroke();
+    ctx.restore();
+  }
+  function ghostWall(ctx, e, pad, cs, alpha) {
+    if (alpha <= .01) return;
+    ctx.save(); ctx.globalAlpha = alpha; edgeLine(ctx, e, pad, cs);
+    ctx.setLineDash([cs * .07, cs * .09]); ctx.strokeStyle = css('--gate'); ctx.lineWidth = Math.max(2, cs * .05); ctx.stroke();
+    ctx.restore();
+  }
+  function drawPortal(ctx, x, y, cs, col, spin) {
+    const cx = x + cs / 2, cy = y + cs / 2;
+    ctx.save();
+    ctx.fillStyle = col; ctx.globalAlpha = .15; ctx.fillRect(x, y, cs, cs); ctx.globalAlpha = 1;
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, cs * .07);
+    ctx.beginPath(); ctx.arc(cx, cy, cs * .32, 0, 7); ctx.stroke();
+    ctx.lineWidth = Math.max(1.5, cs * .05);
+    for (let k = 0; k < 3; k++) { const a = spin + k * 2.094; ctx.beginPath(); ctx.arc(cx, cy, cs * .19, a, a + 1.3); ctx.stroke(); }
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx, cy, cs * .05, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  function drawTrigger(ctx, x, y, cs, pressed) {
+    const g = css('--gate');
+    ctx.save();
+    ctx.fillStyle = g; ctx.globalAlpha = .15; ctx.fillRect(x, y, cs, cs); ctx.globalAlpha = 1;
+    ctx.fillStyle = css('--floor'); ctx.strokeStyle = css('--wall'); ctx.lineWidth = Math.max(1.5, cs * .04);
+    roundRect(ctx, x + cs * .2, y + cs * .2, cs * .6, cs * .6, cs * .12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = pressed ? css('--muted') : g;
+    ctx.beginPath(); ctx.arc(x + cs / 2, y + cs / 2, cs * (pressed ? .12 : .17), 0, 7); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  function updateLegend() {
+    const items = [['var(--bot)', 'Robot (starts facing right)'], ['var(--goal)', 'Flag']];
+    let hint = 'Get the robot to the flag. Study the path, then build the code on the right.';
+    if (maze.portals.length) items.push(['var(--portal1)', 'Teleporter: step on one and pop out of its same-color twin, facing the way out']);
+    if (maze.trigger) items.push(['var(--gate)', 'Trigger plate: step on it and the striped wall slides to the dashed line']);
+    if (maze.diff === 'medium') hint = 'The maze is split in two. Find the teleporter that takes the robot to the flag side.';
+    if (maze.diff === 'hard') hint = 'A striped wall blocks the way. Step on the trigger plate to move it, but watch where it lands!';
+    $('mazeHint').textContent = hint;
+    $('legend').innerHTML = items.map(([c, t]) => `<span><i class="dot" style="background:${c}"></i>${t}</span>`).join('');
+  }
+  function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  function drawFlag(ctx, x, y, cs) {
+    ctx.fillStyle = 'rgba(239,79,106,.13)'; ctx.fillRect(x, y, cs, cs);
+    const px = x + cs * .32, top = y + cs * .18, bot = y + cs * .84;
+    ctx.strokeStyle = css('--wall'); ctx.lineWidth = Math.max(2, cs * .05);
+    ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bot); ctx.stroke();
+    ctx.fillStyle = css('--goal');
+    ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px + cs * .44, top + cs * .14); ctx.lineTo(px, top + cs * .3); ctx.closePath(); ctx.fill();
+  }
+  function drawBot(ctx, cx, cy, cs, ang, mood, sc = 1) {
+    if (sc < .03) return;
+    const s = cs * .62 * sc;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang);
+    // facing "up" in local coords is -y; robot faces local +x? we draw facing -y and rotate by heading.
+    ctx.fillStyle = 'rgba(0,0,0,.12)'; roundRect(ctx, -s / 2 + 2, -s / 2 + 4, s, s, s * .22); ctx.fill();
+    ctx.fillStyle = mood === 'bad' ? css('--bad') : css('--bot');
+    ctx.strokeStyle = css('--wall'); ctx.lineWidth = Math.max(1.5, cs * .04);
+    roundRect(ctx, -s / 2, -s / 2, s, s, s * .22); ctx.fill(); ctx.stroke();
+    // antenna at back
+    ctx.beginPath(); ctx.moveTo(0, s / 2); ctx.lineTo(0, s / 2 + s * .16); ctx.stroke();
+    ctx.fillStyle = css('--goal'); ctx.beginPath(); ctx.arc(0, s / 2 + s * .2, s * .07, 0, 7); ctx.fill();
+    // visor at the front (-y)
+    ctx.fillStyle = css('--wall'); roundRect(ctx, -s * .36, -s * .4, s * .72, s * .3, s * .1); ctx.fill();
+    ctx.fillStyle = mood === 'win' ? '#7dffb2' : '#9fe3ff';
+    if (mood === 'bad') {
+      ctx.strokeStyle = '#ffd1d1'; ctx.lineWidth = s * .05;
+      for (const ex of [-.16, .16]) { ctx.beginPath(); ctx.moveTo(s * (ex - .06), -s * .31); ctx.lineTo(s * (ex + .06), -s * .19); ctx.moveTo(s * (ex + .06), -s * .31); ctx.lineTo(s * (ex - .06), -s * .19); ctx.stroke(); }
+    } else {
+      for (const ex of [-.16, .16]) { ctx.beginPath(); ctx.arc(s * ex, -s * .25, s * .065, 0, 7); ctx.fill(); }
+    }
+    // wheels
+    ctx.fillStyle = css('--wall');
+    ctx.fillRect(-s / 2 - s * .1, -s * .25, s * .1, s * .5);
+    ctx.fillRect(s / 2, -s * .25, s * .1, s * .5);
+    ctx.restore();
+  }
+
+  // heading d (0=N,1=E..) -> rotation; robot drawn facing up
+  const angOf = d => d * Math.PI / 2;
+  const startView = () => ({ fx: 0, fy: 0, fa: angOf(1), trail: [], mood: '', trig: false, wallK: 0, sc: 1 });
+  function drawPlan() { draw($('planCanvas'), startView()); }
+
+  // ---------- Interpreter ----------
+  function* runList(list, st) { for (const b of list) yield* runBlock(b, st); }
+  function* runBlock(b, st) {
+    switch (b.type) {
+      case 'move': case 'left': case 'right': yield { id: b.id, act: b.type }; break;
+      case 'repeat': for (let i = 0; i < b.n; i++) { yield { id: b.id, act: 'tick' }; yield* runList(b.body, st); } break;
+      case 'until':
+        while (!(st.x === maze.goal.x && st.y === maze.goal.y)) {
+          yield { id: b.id, act: 'tick' };
+          if (!b.body.length) { yield { id: b.id, act: 'stuck' }; return; }
+          yield* runList(b.body, st);
+        }
+        break;
+      case 'if': {
+        yield { id: b.id, act: 'tick' };
+        const dd = b.cond === 'ahead' ? st.d : b.cond === 'left' ? (st.d + 3) % 4 : (st.d + 1) % 4;
+        const open = !wallAt(maze, st.x, st.y, dd, st.trig);
+        yield* runList(open ? b.body : b.else, st);
+        break;
+      }
+    }
+  }
+
+  // ---------- Run screen ----------
+  const runCanvas = $('runCanvas'), statusEl = $('status');
+  const SPEEDS = [0, 750, 480, 300, 170, 80];
+  let R = null, raf = 0;
+
+  function setStatus(cls, html) { statusEl.className = 'status ' + cls; statusEl.innerHTML = html; }
+  function startRun() {
+    cancelAnimationFrame(raf);
+    const st = { x: 0, y: 0, d: 1, trig: false };
+    R = { st, gen: runList(program, st), view: startView(), anim: null, state: 'running', steps: 0, turns: 0, ops: 0, hotId: null };
+    $('listing').innerHTML = program.length ? listHTML(program, 'root', 'view') : '<div class="empty-msg">Your program is empty. Go back and add some blocks.</div>';
+    $('stBlocks').textContent = countBlocks(program);
+    $('playBtn').textContent = 'Pause'; $('playBtn').disabled = false;
+    updateStats();
+    setStatus('', '🤖 Running your program…');
+    nextStep();
+    loop();
+  }
+  function updateStats() { $('stSteps').textContent = R.steps; $('stTurns').textContent = R.turns; }
+  function highlight(id) {
+    if (R.hotId === id) return;
+    $('listing').querySelectorAll('.hot').forEach(e => e.classList.remove('hot'));
+    const el = id && $('listing').querySelector(`[data-id="${id}"]`);
+    if (el) {
+      el.classList.add('hot');
+      const c = $('listing'), er = (el.querySelector('.head') || el).getBoundingClientRect(), cr = c.getBoundingClientRect();
+      if (er.top < cr.top || er.bottom > cr.bottom) c.scrollTop += er.top - cr.top - cr.height / 3;
+    }
+    R.hotId = id;
+  }
+  function finish(kind) {
+    R.state = 'done';
+    $('playBtn').disabled = true;
+    const atGoal = R.st.x === maze.goal.x && R.st.y === maze.goal.y;
+    if (kind === 'win') { R.view.mood = 'win'; setStatus('win', `🎉 You made it to the flag!<small>${R.steps} steps using ${countBlocks(program)} blocks. Can you do it with fewer blocks?</small>`); }
+    else if (kind === 'crash') { R.view.mood = 'bad'; setStatus('bad', `💥 Bonk! The robot hit a wall.<small>Look at the highlighted block. The robot needed to turn before moving.</small>`); }
+    else if (kind === 'stuck') setStatus('bad', `🔁 The "repeat until" loop is empty.<small>Put some blocks inside it so the robot does something each time.</small>`);
+    else if (kind === 'forever') setStatus('bad', `🌀 The robot gave up after 2,000 moves.<small>It might be going in circles. Check your loops.</small>`);
+    else setStatus(atGoal ? 'win' : 'bad', atGoal ? '🎉 You made it!' : `🛑 Out of instructions.<small>The robot stopped before the flag. Go back and add more blocks.</small>`);
+  }
+  function nextStep() {
+    if (!R || R.state !== 'running') return;
+    const dur = SPEEDS[+$('speed').value];
+    const { value: op, done } = R.gen.next();
+    if (done) { highlight(null); finish('end'); return; }
+    highlight(op.id);
+    if (++R.ops > 4000 || R.steps + R.turns > 2000) { finish('forever'); return; }
+    const st = R.st, v = R.view;
+    if (op.act === 'stuck') { finish('stuck'); return; }
+    if (op.act === 'tick') { R.anim = { t0: performance.now(), dur: dur * .35, kind: 'wait' }; return; }
+    if (op.act === 'left' || op.act === 'right') {
+      const a0 = v.fa, a1 = a0 + (op.act === 'left' ? -1 : 1) * Math.PI / 2;
+      st.d = (st.d + (op.act === 'left' ? 3 : 1)) % 4; R.turns++; updateStats();
+      R.anim = { t0: performance.now(), dur: dur * .7, kind: 'turn', a0, a1 }; return;
+    }
+    if (op.act === 'move') {
+      const blocked = wallAt(maze, st.x, st.y, st.d, st.trig);
+      const x0 = st.x, y0 = st.y;
+      if (blocked) { R.anim = { t0: performance.now(), dur: dur * .9, kind: 'bump', x0, y0, dx: DX[st.d], dy: DY[st.d] }; return; }
+      v.trail.push({ x: x0, y: y0 });
+      st.x += DX[st.d]; st.y += DY[st.d]; R.steps++; updateStats();
+      R.anim = { t0: performance.now(), dur, kind: 'move', x0, y0, x1: st.x, y1: st.y };
+    }
+  }
+  const atGoal = () => R.st.x === maze.goal.x && R.st.y === maze.goal.y;
+  // After the robot lands on a square: win, hit a trigger, or teleport
+  function afterArrive() {
+    const st = R.st, v = R.view, dur = SPEEDS[+$('speed').value];
+    if (atGoal()) { highlight(null); finish('win'); return; }
+    if (isTrigger(maze, st.x, st.y) && !st.trig) {
+      st.trig = true; v.trig = true;
+      setStatus('', '⚡ Trigger plate pressed! A wall is moving…');
+      R.anim = { t0: performance.now(), dur: Math.max(500, dur * 1.8), kind: 'wall' }; return;
+    }
+    const p = portalAt(maze, st.x, st.y);
+    if (p) {
+      v.trail.push({ x: st.x, y: st.y }, { brk: true });
+      // Come out facing the open side of the destination teleporter
+      let nd = st.d;
+      for (let d = 0; d < 4; d++) if (!wallAt(maze, p.x, p.y, d, st.trig)) { nd = d; break; }
+      let turn = (nd - st.d + 4) % 4; if (turn === 3) turn = -1;
+      R.anim = { t0: performance.now(), dur: Math.max(400, dur * 1.5), kind: 'tele', fa0: v.fa, fa1: v.fa + turn * Math.PI / 2, ax: st.x, ay: st.y, bx: p.x, by: p.y };
+      st.x = p.x; st.y = p.y; st.d = nd;
+      setStatus('', '🌀 Zap! The robot teleported.');
+      return;
+    }
+    nextStep();
+  }
+  const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  function loop() {
+    raf = requestAnimationFrame(loop);
+    if (!R) return;
+    const a = R.anim, v = R.view;
+    if (a && R.state !== 'paused') {
+      const t = Math.min(1, (performance.now() - a.t0) / Math.max(1, a.dur)), e = ease(t);
+      if (a.kind === 'move') { v.fx = a.x0 + (a.x1 - a.x0) * e; v.fy = a.y0 + (a.y1 - a.y0) * e; }
+      if (a.kind === 'turn') v.fa = a.a0 + (a.a1 - a.a0) * e;
+      if (a.kind === 'wall') v.wallK = e;
+      if (a.kind === 'tele') {
+        v.fa = a.fa0 + (a.fa1 - a.fa0) * e + e * Math.PI * 4;
+        if (t < .5) { v.fx = a.ax; v.fy = a.ay; v.sc = 1 - t * 2; }
+        else { v.fx = a.bx; v.fy = a.by; v.sc = (t - .5) * 2; }
+        if (t >= 1) v.fa = a.fa1;
+      }
+      if (a.kind === 'bump') { const k = Math.sin(t * Math.PI) * .22; v.fx = a.x0 + a.dx * k; v.fy = a.y0 + a.dy * k; }
+      if (t >= 1) {
+        R.anim = null;
+        if (a.kind === 'bump') { v.fx = a.x0; v.fy = a.y0; finish('crash'); }
+        else if (a.kind === 'move') afterArrive();
+        else if (a.kind === 'tele') { v.sc = 1; if (atGoal()) { highlight(null); finish('win'); } else nextStep(); }
+        else nextStep();
+      }
+    }
+    draw(runCanvas, v);
+  }
+  $('playBtn').addEventListener('click', () => {
+    if (!R || R.state === 'done') return;
+    if (R.state === 'running') {
+      R.state = 'paused'; R.pausedAt = performance.now(); $('playBtn').textContent = 'Play ▶';
+    } else {
+      if (R.anim) R.anim.t0 += performance.now() - R.pausedAt;
+      R.state = 'running'; $('playBtn').textContent = 'Pause';
+      if (!R.anim) nextStep();
+    }
+  });
+  $('restartBtn').addEventListener('click', startRun);
+
+  // ---------- Screens ----------
+  function showPlan() {
+    cancelAnimationFrame(raf); R = null;
+    $('runScreen').hidden = true; $('planScreen').hidden = false; $('mazeControls').hidden = false;
+    $('hotbar').hidden = false; document.querySelector('.wrap').classList.add('with-bar');
+    $('screenTag').textContent = '1 · Plan';
+    renderScript(); drawPlan();
+    window.scrollTo({ top: 0 });
+  }
+  function showRun() {
+    $('planScreen').hidden = true; $('runScreen').hidden = false; $('mazeControls').hidden = true;
+    $('hotbar').hidden = true; document.querySelector('.wrap').classList.remove('with-bar');
+    $('screenTag').textContent = '2 · Run';
+    window.scrollTo({ top: 0 });
+    startRun();
+  }
+  $('runBtn').addEventListener('click', showRun);
+  $('backBtn').addEventListener('click', showPlan);
+  $('clearBtn').addEventListener('click', () => { program = []; renderScript(); });
+
+  // ---------- Maze controls ----------
+  function newMaze(s) {
+    seed = s; maze = makeLevel(size, seed, diff); $('seed').value = seed; updateLegend(); drawPlan();
+  }
+  $('size').value = String(size);
+  $('level').value = diff;
+  $('level').addEventListener('change', e => { diff = e.target.value; newMaze(seed); });
+  $('seed').value = seed;
+  $('size').addEventListener('change', e => { size = +e.target.value; newMaze(seed); });
+  $('newMaze').addEventListener('click', () => newMaze(Math.floor(Math.random() * 99999) + 1));
+  $('seed').addEventListener('change', e => { const s = Math.max(1, Math.min(99999, parseInt(e.target.value) || 1)); newMaze(s); });
+
+  window.addEventListener('resize', () => { if (!$('planScreen').hidden) drawPlan(); });
+  document.querySelector('.wrap').classList.add('with-bar');
+  const start = () => { renderScript(); updateLegend(); drawPlan(); };
+  if (document.fonts?.ready) document.fonts.ready.then(drawPlan);
+  start();
+})();
+</script>
+
+</body></html>
